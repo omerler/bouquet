@@ -422,32 +422,65 @@ vaseCap.rotation.x = -Math.PI / 2;
 vaseCap.position.set(0, -2, 0); // vase.y(-1) + bottom local y(-1) = -2
 scene.add(vaseCap);
 
-// Species config — petal count only (colors come from PCA)
+// Species config: falls = outer drooping sepals, standards = inner upright petals
 const SPECIES = {
-  'setosa':     { petals: 5 },
-  'versicolor': { petals: 6 },
-  'virginica':  { petals: 7 },
+  'setosa':     { falls: 3, standards: 2 },  // compact — small standards
+  'versicolor': { falls: 3, standards: 3 },  // classic iris silhouette
+  'virginica':  { falls: 3, standards: 4 },  // luxuriant — extra standards
 };
 
-// ── 3D Flower geometry (instanced, shared) ────────────────────────────────
-// Petal: bezier-oval ExtrudeGeometry, base at origin, tip at local +Y
-const petalGeo = (() => {
+// ── Iris flower geometry (instanced, shared) ──────────────────────────────
+// Fall (outer drooping sepal): WIDE spatula — narrow claw at base, broad rounded blade
+// Real iris falls are nearly as wide as they are long
+const fallGeo = (() => {
   const s = new THREE.Shape();
   s.moveTo(0, 0);
-  s.bezierCurveTo( 0.044, 0.022,  0.052, 0.100, 0, 0.22);
-  s.bezierCurveTo(-0.052, 0.100, -0.044, 0.022, 0, 0);
+  // Right: narrow claw → rapidly flares to broad blade → rounds at tip
+  s.bezierCurveTo( 0.040,  0.005,  0.230,  0.060,  0.215,  0.170);
+  s.bezierCurveTo( 0.200,  0.245,  0.110,  0.305,  0.040,  0.315);
+  s.bezierCurveTo( 0.015,  0.320,  0,      0.322,  0,      0.322);
+  // Left mirror
+  s.bezierCurveTo( 0,      0.322, -0.015,  0.320, -0.040,  0.315);
+  s.bezierCurveTo(-0.110,  0.305, -0.200,  0.245, -0.215,  0.170);
+  s.bezierCurveTo(-0.230,  0.060, -0.040,  0.005,  0,      0);
   return new THREE.ExtrudeGeometry(s, {
-    depth: 0.007, bevelEnabled: true,
-    bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 1,
+    depth: 0.005, bevelEnabled: true,
+    bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 2,
   });
 })();
 
-// Center dome
-const centerGeo = new THREE.SphereGeometry(0.040, 10, 7);
+// Standard (inner upright petal): narrow claw, elongated blade, rounded tip
+// Taller than fall, clearly narrower — forms the upright dome above the falls
+const standardGeo = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo( 0.020,  0.005,  0.075,  0.090,  0.065,  0.220);
+  s.bezierCurveTo( 0.055,  0.305,  0.018,  0.345,  0,      0.350);
+  s.bezierCurveTo(-0.018,  0.345, -0.055,  0.305, -0.065,  0.220);
+  s.bezierCurveTo(-0.075,  0.090, -0.020,  0.005,  0,      0);
+  return new THREE.ExtrudeGeometry(s, {
+    depth: 0.005, bevelEnabled: true,
+    bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2,
+  });
+})();
 
-// Materials — color is supplied per-instance via setColorAt()
-const petalMat  = new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 55, side: THREE.DoubleSide });
-const centerMat = new THREE.MeshPhongMaterial({ color: 0xffe055, shininess: 110 });
+// Beard: elongated oval stripe along fall midrib (distinctive iris feature)
+const beardGeo = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo( 0.018,  0.005,  0.022,  0.035,  0,      0.090);
+  s.bezierCurveTo(-0.022,  0.035, -0.018,  0.005,  0,      0);
+  return new THREE.ExtrudeGeometry(s, { depth: 0.010, bevelEnabled: false });
+})();
+
+// Center style column
+const centerGeo = new THREE.SphereGeometry(0.032, 10, 7);
+
+// Materials — instance color supplied via setColorAt()
+const fallMat     = new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 55, side: THREE.DoubleSide });
+const standardMat = new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 80, side: THREE.DoubleSide });
+const beardMat    = new THREE.MeshPhongMaterial({ color: 0xffd966, shininess: 30 });
+const centerMat   = new THREE.MeshPhongMaterial({ color: 0xffe055, shininess: 110 });
 
 // Leaf sprite — randomized hue, shape, width/length ratio
 function makeLeafTex() {
@@ -601,80 +634,184 @@ function normalizePoints(pts) {
 // colors: array of THREE.Color per row (from pca2color)
 function buildScene(positions3D, colors) {
   currentColors = colors;
-  petalToFlower = [];
+  fallToFlower = []; standardToFlower = [];
   while (flowerGroup.children.length) {
     const obj = flowerGroup.children[0];
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) { obj.material.map && obj.material.map.dispose(); obj.material.dispose(); }
+    if (!obj.isInstancedMesh) {
+      // Only dispose unique geometry/material (stems, leaves); shared ones are reused
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) { obj.material.map && obj.material.map.dispose(); obj.material.dispose(); }
+    }
     flowerGroup.remove(obj);
   }
 
-  // Per-feature means for shape normalization (average flower → scale 1.0)
+  // Per-feature means — sepal dims → falls, petal dims → standards (botanically correct)
   const n = rawRows.length;
   const meanSL = rawRows.reduce((s,r)=>s+r.sl,0)/n;
   const meanSW = rawRows.reduce((s,r)=>s+r.sw,0)/n;
   const meanPL = rawRows.reduce((s,r)=>s+r.pl,0)/n;
   const meanPW = rawRows.reduce((s,r)=>s+r.pw,0)/n;
 
-  const totalPetals = rawRows.reduce((s, r) => s + (SPECIES[r.sp]?.petals ?? 5), 0);
-  const petalMesh  = new THREE.InstancedMesh(petalGeo,  petalMat,  totalPetals);
-  const centerMesh = new THREE.InstancedMesh(centerGeo, centerMat, rawRows.length);
-  petalMesh.instanceColor  = new THREE.InstancedBufferAttribute(new Float32Array(totalPetals * 3), 3);
-  centerMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(rawRows.length * 3), 3);
-  flowerGroup.add(petalMesh, centerMesh);
+  // +1 per flower to accommodate random extra petal
+  const totalFalls     = rawRows.reduce((s,r) => s + (SPECIES[r.sp]?.falls     ?? 3) + 1, 0);
+  const totalStandards = rawRows.reduce((s,r) => s + (SPECIES[r.sp]?.standards ?? 3) + 1, 0);
+  const fallMesh     = new THREE.InstancedMesh(fallGeo,     fallMat,     totalFalls);
+  const standardMesh = new THREE.InstancedMesh(standardGeo, standardMat, totalStandards);
+  const beardMesh    = new THREE.InstancedMesh(beardGeo,    beardMat,    totalFalls);
+  const centerMesh   = new THREE.InstancedMesh(centerGeo,   centerMat,   rawRows.length);
+  fallMesh.instanceColor     = new THREE.InstancedBufferAttribute(new Float32Array(totalFalls * 3), 3);
+  standardMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(totalStandards * 3), 3);
+  centerMesh.instanceColor   = new THREE.InstancedBufferAttribute(new Float32Array(rawRows.length * 3), 3);
+  flowerGroup.add(fallMesh, standardMesh, beardMesh, centerMesh);
 
-  // Store per-flower mesh references for raycasting hover
-  flowerGroup.userData.petalMesh  = petalMesh;
-  flowerGroup.userData.centerMesh = centerMesh;
-  flowerGroup.userData.petalStart = []; // petalStart[i] = first petal instance index for flower i
+  // Store refs for raycasting
+  flowerGroup.userData.fallMesh     = fallMesh;
+  flowerGroup.userData.standardMesh = standardMesh;
+  flowerGroup.userData.centerMesh   = centerMesh;
 
-  const dummy = new THREE.Object3D();
-  const _fwd    = new THREE.Vector3(0, 0, 1);
-  const _facing = new THREE.Vector3();
-  let petalIdx = 0;
+  const dummy    = new THREE.Object3D();
+  const _fwd     = new THREE.Vector3(0, 0, 1);
+  const _facing  = new THREE.Vector3();
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+  // Reusable temps for per-petal orientation
+  const _stemAxis = new THREE.Vector3();
+  const _radBase  = new THREE.Vector3();
+  const _radial   = new THREE.Vector3();
+  const _tipDir   = new THREE.Vector3();
+  const _widthDir = new THREE.Vector3();
+  const _faceDir  = new THREE.Vector3();
+  const _pMat4    = new THREE.Matrix4();
+  const _spreadQ  = new THREE.Quaternion();
+
+  // Build a petal quaternion: aligns local+Y → tipDir, local+Z → face outward
+  function makePetalQ(tipDir, stemAxis) {
+    _widthDir.crossVectors(tipDir, stemAxis).normalize();
+    if (_widthDir.lengthSq() < 0.01) _widthDir.crossVectors(tipDir, WORLD_UP).normalize();
+    _faceDir.crossVectors(_widthDir, tipDir).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(
+      _pMat4.makeBasis(_widthDir, tipDir, _faceDir)
+    );
+  }
+
+  let fallIdx = 0, standardIdx = 0;
 
   rawRows.forEach((row, i) => {
     const meta = SPECIES[row.sp];
     if (!meta || !positions3D[i]) return;
     const { x, y, z } = positions3D[i];
-    const nPetals = meta.petals;
-    // Shape driven by all 4 data dimensions, normalized by feature means
-    const scBase  = 0.65;                         // average flower size
-    const scX = 0.35 + (row.pw / meanPW) * 0.65; // petal width  → X spread
-    const scY = 0.35 + (row.pl / meanPL) * 0.65; // petal length → Y elongation
-    const sc  = scBase * (0.5 + (row.sl / meanSL) * 0.5); // sepal length → overall size
-    const cupAngle = -0.15 - (row.sw / meanSW) * 0.28;    // sepal width  → openness
+    // sepal dims → falls (outer), petal dims → standards (inner) — botanically correct
+    const scBase   = 1.30;
+    // Clamp per-specimen variation to ±35% around mean so all flowers read as iris
+    const sc       = scBase * (0.75 + (row.sl / meanSL - 1) * 0.35);
+    const fallScX  = 0.80 + (row.sw / meanSW - 1) * 0.30;        // sepal width  → fall blade width
+    const fallScY  = 0.80 + (row.sl / meanSL - 1) * 0.30;        // sepal length → fall length
+    const stdScX   = 0.80 + (row.pw / meanPW - 1) * 0.30;        // petal width  → standard width
+    const stdScY   = 0.80 + (row.pl / meanPL - 1) * 0.30;        // petal length → standard height
     const fc = (colors && colors[i]) || new THREE.Color(1, 1, 1);
+    // Standards slightly lighter to differentiate from falls
+    const fcStd = fc.clone().lerp(new THREE.Color(1, 1, 1), 0.22);
 
-    // Flower faces outward along its stem (away from vase top)
-    _facing.set(x, Math.max(y + 0.1, 0.3), z);
-    if (_facing.lengthSq() < 1e-6) _facing.set(0, 1, 0);
-    _facing.normalize();
-    const dot = _fwd.dot(_facing);
-    const flowerQ = dot < -0.9999
-      ? new THREE.Quaternion(0, 1, 0, 0)
-      : new THREE.Quaternion().setFromUnitVectors(_fwd, _facing);
+    // Stem axis: outward from bouquet center — used as "face outward" hint for petals
+    _stemAxis.set(x, Math.max(y + 0.1, 0.3), z).normalize();
+    if (_stemAxis.lengthSq() < 1e-6) _stemAxis.set(0, 1, 0);
 
-    flowerGroup.userData.petalStart[i] = petalIdx;
+    // Radial base: horizontal vector perpendicular to stem axis
+    const refUp = Math.abs(_stemAxis.dot(WORLD_UP)) > 0.85
+      ? new THREE.Vector3(1, 0, 0) : WORLD_UP;
+    _radBase.crossVectors(_stemAxis, refUp).normalize();
 
-    // Petals arranged radially, cupped slightly toward viewer
-    for (let p = 0; p < nPetals; p++) {
-      petalToFlower[petalIdx + p] = i;
+    // Per-flower base angles with randomness — each bloom has its own droop/rise character
+    const DROOP_BASE = 0.88 + Math.random() * 0.40; // 50°–73° below horizontal
+    const RISE_BASE  = 0.62 + Math.random() * 0.42; // 36°–60° above horizontal
+    // Random global twist offset so falls don't all align the same way
+    const twistOffset = Math.random() * Math.PI * 2;
+
+    // Falls — count varies slightly per bloom for organic variety
+    const nFalls = meta.falls + Math.floor(Math.random() * 2); // +0 or +1
+    for (let f = 0; f < nFalls; f++) {
+      fallToFlower[fallIdx] = i;
+      // Radial angle: evenly spread + small jitter for liveness
+      const angleJitter = (Math.random() - 0.5) * 0.18;
+      const angle = twistOffset + (f / nFalls) * Math.PI * 2 + angleJitter;
+      _radial.copy(_radBase).applyQuaternion(_spreadQ.setFromAxisAngle(_stemAxis, angle));
+
+      // Per-petal droop variation
+      const droop = DROOP_BASE + (Math.random() - 0.5) * 0.28;
+      _tipDir.set(0,0,0)
+        .addScaledVector(_radial,   Math.cos(droop))
+        .addScaledVector(WORLD_UP, -Math.sin(droop))
+        .normalize();
+
+      // Lateral curl: twist tip slightly sideways (creates ruffled, organic look)
+      const lateralCurl = (Math.random() - 0.5) * 0.18;
+      _widthDir.crossVectors(_tipDir, _stemAxis).normalize();
+      _tipDir.addScaledVector(_widthDir, lateralCurl).normalize();
+
+      const fallQ = makePetalQ(_tipDir, _stemAxis);
+
+      // Small roll twist around tip axis — petal isn't perfectly flat
+      const roll = (Math.random() - 0.5) * 0.22;
+      dummy.quaternion.copy(fallQ)
+        .premultiply(new THREE.Quaternion().setFromAxisAngle(_tipDir, roll));
+
       dummy.position.set(x, y, z);
-      dummy.quaternion.copy(flowerQ);
-      dummy.rotateZ((p / nPetals) * Math.PI * 2);
-      dummy.rotateX(cupAngle);  // sepal width → openness
-      dummy.scale.set(sc * scX, sc * scY, sc);
+      dummy.scale.set(sc * fallScX, sc * fallScY * (0.88 + Math.random() * 0.24), sc);
       dummy.updateMatrix();
-      petalMesh.setMatrixAt(petalIdx, dummy.matrix);
-      petalMesh.setColorAt(petalIdx, fc);
-      petalIdx++;
+      fallMesh.setMatrixAt(fallIdx, dummy.matrix);
+      fallMesh.setColorAt(fallIdx, fc);
+
+      // Beard: same base orientation (no roll), translated along fall tip
+      dummy.position.set(x, y, z);
+      dummy.quaternion.copy(fallQ);
+      dummy.translateY(sc * 0.09);
+      dummy.scale.set(sc * 0.55, sc * 0.75, sc * 1.5);
+      dummy.updateMatrix();
+      beardMesh.setMatrixAt(fallIdx, dummy.matrix);
+
+      fallIdx++;
     }
 
-    // Center dome
+    // Standards — count varies slightly too
+    const nStandards = meta.standards + Math.floor(Math.random() * 2); // +0 or +1
+    const stdPhase   = Math.PI / meta.falls; // interleave between falls
+    for (let s = 0; s < nStandards; s++) {
+      standardToFlower[standardIdx] = i;
+      const angleJitter = (Math.random() - 0.5) * 0.15;
+      const angle = twistOffset + stdPhase + (s / nStandards) * Math.PI * 2 + angleJitter;
+      _radial.copy(_radBase).applyQuaternion(_spreadQ.setFromAxisAngle(_stemAxis, angle));
+
+      // Per-petal rise variation
+      const rise = RISE_BASE + (Math.random() - 0.5) * 0.25;
+      _tipDir.set(0,0,0)
+        .addScaledVector(_radial,  Math.cos(rise))
+        .addScaledVector(WORLD_UP, Math.sin(rise))
+        .normalize();
+
+      // Lateral curl for standards
+      const lateralCurl = (Math.random() - 0.5) * 0.14;
+      _widthDir.crossVectors(_tipDir, _stemAxis).normalize();
+      _tipDir.addScaledVector(_widthDir, lateralCurl).normalize();
+
+      const stdQ = makePetalQ(_tipDir, _stemAxis);
+      const roll = (Math.random() - 0.5) * 0.20;
+      dummy.position.set(x, y, z);
+      dummy.quaternion.copy(stdQ)
+        .premultiply(new THREE.Quaternion().setFromAxisAngle(_tipDir, roll));
+      dummy.scale.set(sc * stdScX * (0.88 + Math.random() * 0.24), sc * stdScY, sc);
+      dummy.updateMatrix();
+      standardMesh.setMatrixAt(standardIdx, dummy.matrix);
+      standardMesh.setColorAt(standardIdx, fcStd);
+      standardIdx++;
+    }
+
+    // Style column (center) — faces outward along stem
+    const dot = _fwd.dot(_stemAxis);
+    const centerQ = dot < -0.9999
+      ? new THREE.Quaternion(0,1,0,0)
+      : new THREE.Quaternion().setFromUnitVectors(_fwd, _stemAxis);
     dummy.position.set(x, y, z);
-    dummy.quaternion.copy(flowerQ);
-    dummy.scale.setScalar(sc);
+    dummy.quaternion.copy(centerQ);
+    dummy.scale.setScalar(sc * 0.85);
     dummy.updateMatrix();
     centerMesh.setMatrixAt(i, dummy.matrix);
     centerMesh.setColorAt(i, new THREE.Color(0xffe055));
@@ -731,11 +868,15 @@ function buildScene(positions3D, colors) {
     }
   });
 
-  petalMesh.count = petalIdx;
-  petalMesh.instanceMatrix.needsUpdate = true;
-  petalMesh.instanceColor.needsUpdate  = true;
-  centerMesh.instanceMatrix.needsUpdate = true;
-  centerMesh.instanceColor.needsUpdate  = true;
+  fallMesh.count     = fallIdx;
+  standardMesh.count = standardIdx;
+  fallMesh.instanceMatrix.needsUpdate     = true;
+  fallMesh.instanceColor.needsUpdate      = true;
+  standardMesh.instanceMatrix.needsUpdate = true;
+  standardMesh.instanceColor.needsUpdate  = true;
+  beardMesh.instanceMatrix.needsUpdate    = true;
+  centerMesh.instanceMatrix.needsUpdate   = true;
+  centerMesh.instanceColor.needsUpdate    = true;
 }
 
 function showMethod(method) {
@@ -795,7 +936,8 @@ const I18N = {
 
 let currentLang = 'en';
 let currentColors = null;   // PCA colors, kept in sync with buildScene calls
-let petalToFlower  = [];    // petalToFlower[instanceId] → row index
+let fallToFlower     = [];  // fallToFlower[instanceId]     → row index
+let standardToFlower = [];  // standardToFlower[instanceId] → row index
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tooltip
@@ -844,11 +986,12 @@ renderer.domElement.addEventListener('mousemove', e => {
   _mouse.y = (e.clientY / innerHeight) * -2 + 1;
   raycaster.setFromCamera(_mouse, camera);
 
-  const pm = flowerGroup.userData.petalMesh;
+  const fm = flowerGroup.userData.fallMesh;
+  const sm = flowerGroup.userData.standardMesh;
   const cm = flowerGroup.userData.centerMesh;
-  if (!pm || !cm) return;
+  if (!fm || !cm) return;
 
-  const hits = raycaster.intersectObjects([pm, cm], false);
+  const hits = raycaster.intersectObjects([fm, sm, cm], false);
   if (hits.length === 0) {
     tooltip.style.display = 'none';
     _lastHoverIdx = -1;
@@ -856,9 +999,10 @@ renderer.domElement.addEventListener('mousemove', e => {
   }
 
   const hit = hits[0];
-  let fi = hit.object === cm
-    ? hit.instanceId
-    : (petalToFlower[hit.instanceId] ?? -1);
+  let fi;
+  if      (hit.object === cm) fi = hit.instanceId;
+  else if (hit.object === fm) fi = fallToFlower[hit.instanceId]     ?? -1;
+  else                        fi = standardToFlower[hit.instanceId] ?? -1;
 
   if (fi < 0) return;
   positionTooltip(e.clientX, e.clientY);
