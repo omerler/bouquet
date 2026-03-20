@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Iris PCA Bouquet</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&family=Noto+Sans+Arabic:wght@400;700&family=Noto+Sans+Hebrew:wght@400;700&family=Noto+Naskh+Arabic:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; background: #000; font-family: 'Noto Sans', 'Segoe UI', sans-serif; }
+
+    #loading {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 10px;
+      color: #666; font-size: 13px; z-index: 10; pointer-events: none;
+    }
+    #loading-bar {
+      width: 180px; height: 2px; background: #222; border-radius: 2px; overflow: hidden;
+    }
+    #loading-fill {
+      height: 100%; width: 0%; background: #888; transition: width 0.3s;
+    }
+
+    #ui {
+      position: fixed; bottom: 20px; left: 20px; display: none;
+      flex-direction: column; gap: 10px;
+    }
+    .panel {
+      background: rgba(0,0,0,0.75);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 10px; padding: 12px 16px;
+      color: #ccc; font-size: 12px; line-height: 1.8;
+      backdrop-filter: blur(8px);
+    }
+    .panel h4 { font-size: 12px; color: #fff; margin-bottom: 6px; letter-spacing: .05em; }
+    .sp-row { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; }
+    .axis-row { display: flex; gap: 8px; color: #999; }
+    .ax { font-weight: 700; min-width: 28px; color: #fff; }
+    .var { color: #666; font-size: 11px; margin-left: 2px; }
+
+    #method-toggle {
+      position: fixed; top: 18px; right: 18px;
+      display: none; gap: 6px;
+    }
+    .btn {
+      padding: 5px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(0,0,0,0.6); color: #aaa; font-size: 11px; cursor: pointer;
+      transition: all .15s;
+    }
+    .btn.active { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.35); }
+    .btn:hover { border-color: rgba(255,255,255,0.3); color: #ddd; }
+
+    /* ── Hero text ────────────────────────────────────────────────────── */
+    #hero {
+      position: fixed; top: 0; left: 0; right: 0;
+      display: none; flex-direction: column; align-items: center;
+      padding: 22px 24px 0;
+      pointer-events: none; z-index: 50; text-align: center;
+    }
+    #hero[dir="rtl"] { text-align: center; }
+    #hero-title {
+      font-size: clamp(17px, 2.2vw, 26px);
+      font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+      color: rgba(255,255,255,1);
+      text-shadow: 0 0 40px rgba(255,255,255,0.45), 0 2px 12px rgba(0,0,0,0.8);
+      font-family: 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Segoe UI', sans-serif;
+    }
+    #hero[dir="rtl"] #hero-title {
+      font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Segoe UI', sans-serif;
+      letter-spacing: 0;
+    }
+    #hero-sub {
+      margin-top: 8px;
+      font-size: clamp(12px, 1.3vw, 15px);
+      font-weight: 400; color: rgba(255,255,255,0.62);
+      letter-spacing: .02em; line-height: 1.65;
+      max-width: 680px;
+      font-family: 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Segoe UI', sans-serif;
+      text-shadow: 0 1px 6px rgba(0,0,0,0.7);
+    }
+    #hero[dir="rtl"] #hero-sub {
+      font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', 'Noto Sans Hebrew', 'Segoe UI', sans-serif;
+      letter-spacing: 0;
+    }
+
+    /* ── Language bar ─────────────────────────────────────────────────── */
+    #lang-bar {
+      position: fixed; top: 18px; left: 18px; display: none; gap: 5px; flex-wrap: wrap;
+      max-width: 220px;
+    }
+    .lbtn {
+      padding: 3px 9px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.55); color: #777; font-size: 10px; cursor: pointer;
+      transition: all .12s; user-select: none;
+    }
+    .lbtn.active { color: #fff; border-color: rgba(255,255,255,0.32); background: rgba(255,255,255,0.08); }
+    .lbtn:hover { color: #ccc; border-color: rgba(255,255,255,0.22); }
+
+    /* ── Hover tooltip ────────────────────────────────────────────────── */
+    #tooltip {
+      position: fixed; display: none; pointer-events: none; z-index: 200;
+      background: rgba(4, 4, 16, 0.90);
+      border: 1px solid rgba(255,255,255,0.13);
+      border-radius: 14px; padding: 14px 18px;
+      color: #ccc; font-size: 12px; line-height: 1.85;
+      backdrop-filter: blur(14px);
+      box-shadow: 0 10px 40px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.06);
+      min-width: 210px; max-width: 270px;
+      transition: opacity .1s;
+    }
+    #tooltip[dir="rtl"] { text-align: right; }
+    #tooltip .tt-head {
+      font-size: 13px; font-weight: 600; color: #fff;
+      margin-bottom: 9px; padding-bottom: 7px;
+      border-bottom: 1px solid rgba(255,255,255,0.10);
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    #tooltip[dir="rtl"] .tt-head { flex-direction: row-reverse; }
+    .tt-species {
+      font-size: 11px; font-style: italic; color: #aaa; font-weight: 400;
+    }
+    #tooltip .tt-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    #tooltip[dir="rtl"] .tt-row { flex-direction: row-reverse; }
+    #tooltip .tt-lbl { color: #888; }
+    #tooltip .tt-val { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tt-accent { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.158/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+
+<div id="loading">
+  <span id="loading-text">Fetching Iris data…</span>
+  <div id="loading-bar"><div id="loading-fill"></div></div>
+</div>
+
+
+<div id="method-toggle">
+  <button class="btn active" id="btn-pca">PCA</button>
+  <button class="btn" id="btn-tsne">t-SNE</button>
+</div>
+
+<div id="lang-bar">
+  <button class="lbtn active" data-lang="en">EN</button>
+  <button class="lbtn" data-lang="he">עב</button>
+  <button class="lbtn" data-lang="ar">عر</button>
+  <button class="lbtn" data-lang="fa">فا</button>
+  <button class="lbtn" data-lang="es">ES</button>
+  <button class="lbtn" data-lang="pt">PT</button>
+</div>
+
+<div id="hero">
+  <div id="hero-title"></div>
+  <div id="hero-sub"></div>
+</div>
+
+<div id="tooltip"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PCA — pure JS, zero dependencies
+// ─────────────────────────────────────────────────────────────────────────────
+function computePCA(data, k = 3) {
+  const n = data.length, d = data[0].length;
+
+  // 1. Standardize (z-score per feature)
+  const mean = Array(d).fill(0);
+  data.forEach(r => r.forEach((v, j) => (mean[j] += v)));
+  mean.forEach((_, j) => (mean[j] /= n));
+
+  const std = Array(d).fill(0);
+  data.forEach(r => r.forEach((v, j) => (std[j] += (v - mean[j]) ** 2)));
+  std.forEach((_, j) => (std[j] = Math.sqrt(std[j] / n) || 1));
+
+  const X = data.map(r => r.map((v, j) => (v - mean[j]) / std[j]));
+
+  // 2. Covariance matrix (d×d)
+  const C = Array.from({ length: d }, () => Array(d).fill(0));
+  X.forEach(r => {
+    for (let i = 0; i < d; i++)
+      for (let j = 0; j < d; j++)
+        C[i][j] += r[i] * r[j];
+  });
+  for (let i = 0; i < d; i++)
+    for (let j = 0; j < d; j++)
+      C[i][j] /= n - 1;
+
+  // 3. Power iteration + deflation for top-k eigenvectors
+  function powerIter(M, iters = 200) {
+    // seeded random for determinism
+    let v = Array.from({ length: d }, (_, i) => Math.sin(i + 1));
+    const norm = arr => Math.sqrt(arr.reduce((s, x) => s + x * x, 0));
+    const normalize = arr => { const n = norm(arr); return arr.map(x => x / n); };
+    v = normalize(v);
+    for (let it = 0; it < iters; it++) {
+      const mv = Array(d).fill(0);
+      for (let i = 0; i < d; i++)
+        for (let j = 0; j < d; j++)
+          mv[i] += M[i][j] * v[j];
+      v = normalize(mv);
+    }
+    // eigenvalue via Rayleigh quotient
+    const mv = Array(d).fill(0);
+    for (let i = 0; i < d; i++)
+      for (let j = 0; j < d; j++)
+        mv[i] += M[i][j] * v[j];
+    const lambda = v.reduce((s, x, i) => s + x * mv[i], 0);
+    return { v, lambda };
+  }
+
+  const components = [], eigenvalues = [];
+  let M = C.map(r => [...r]);
+
+  for (let p = 0; p < k; p++) {
+    const { v, lambda } = powerIter(M);
+    components.push(v);
+    eigenvalues.push(lambda);
+    // Deflate: M ← M - λ vvᵀ
+    for (let i = 0; i < d; i++)
+      for (let j = 0; j < d; j++)
+        M[i][j] -= lambda * v[i] * v[j];
+  }
+
+  // 4. Project X onto top-k components
+  const projected = X.map(r =>
+    components.map(comp => r.reduce((s, x, j) => s + x * comp[j], 0))
+  );
+
+  // Explained variance ratio
+  const totalVar = eigenvalues.reduce((s, v) => s + v, 0) + M.reduce((s, r) => s + r.reduce((ss, v, i) => ss + (i === 0 ? v : 0), 0), 0);
+  const totalCovTrace = C.reduce((s, r, i) => s + r[i], 0);
+  const varRatios = eigenvalues.map(e => e / totalCovTrace);
+
+  return { projected, varRatios, components };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// t-SNE — vanilla JS Barnes-Hut inspired (simplified, exact O(n²))
+// ─────────────────────────────────────────────────────────────────────────────
+function computeTSNE(data, { perplexity = 30, lr = 200, iters = 500, dim = 3 } = {}) {
+  const n = data.length, d = data[0].length;
+
+  // Standardize input
+  const mean = Array(d).fill(0);
+  data.forEach(r => r.forEach((v, j) => (mean[j] += v / n)));
+  const std = Array(d).fill(0);
+  data.forEach(r => r.forEach((v, j) => (std[j] += (v - mean[j]) ** 2 / n)));
+  std.forEach((_, j) => (std[j] = Math.sqrt(std[j]) || 1));
+  const X = data.map(r => r.map((v, j) => (v - mean[j]) / std[j]));
+
+  // Pairwise squared distances
+  const distSq = (a, b) => a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0);
+  const D = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => distSq(X[i], X[j])));
+
+  // Compute P matrix (symmetric conditional probabilities)
+  function hBeta(Di, beta) {
+    const max = Math.max(...Di.filter((_, i) => Di[i] !== 0));
+    const exps = Di.map(d => d === 0 ? 0 : Math.exp(-d * beta));
+    const sumE = exps.reduce((s, e) => s + e, 0);
+    const H = sumE > 0 ? Math.log(sumE) + beta * Di.reduce((s, d, i) => s + d * exps[i], 0) / sumE : 0;
+    return { H, P: exps.map(e => e / (sumE || 1)) };
+  }
+
+  const targetH = Math.log2(perplexity);
+  const P = Array.from({ length: n }, () => Array(n).fill(0));
+  for (let i = 0; i < n; i++) {
+    const Di = D[i].map((d, j) => j === i ? 0 : d);
+    let beta = 1, lo = 0, hi = Infinity;
+    for (let t = 0; t < 50; t++) {
+      const { H, P: Pi } = hBeta(Di, beta);
+      const diff = H - targetH;
+      if (Math.abs(diff) < 1e-5) { P[i] = Pi; break; }
+      if (diff > 0) { lo = beta; beta = hi === Infinity ? beta * 2 : (beta + hi) / 2; }
+      else { hi = beta; beta = (beta + lo) / 2; }
+      if (t === 49) P[i] = Pi;
+    }
+  }
+
+  // Symmetrize and normalize
+  const Psym = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (P[i][j] + P[j][i]) / (2 * n))
+  );
+  // Early exaggeration
+  const Pex = Psym.map(r => r.map(v => Math.max(v * 4, 1e-12)));
+
+  // Init Y with small random values
+  const rng = (i) => (Math.sin(i * 127.1 + 311.7) * 43758.5) % 1;
+  let Y = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: dim }, (_, j) => rng(i * dim + j) * 0.01)
+  );
+  let dY = Array.from({ length: n }, () => Array(dim).fill(0));
+  let gains = Array.from({ length: n }, () => Array(dim).fill(1));
+  let iY = Array.from({ length: n }, () => Array(dim).fill(0));
+
+  for (let it = 0; it < iters; it++) {
+    const curP = it < 100 ? Pex : Psym;
+    const momentum = it < 250 ? 0.5 : 0.8;
+
+    // Q matrix (Student-t kernel)
+    const Q = Array.from({ length: n }, () => Array(n).fill(0));
+    let sumQ = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const dSq = Y[i].reduce((s, v, k) => s + (v - Y[j][k]) ** 2, 0);
+        const q = 1 / (1 + dSq);
+        Q[i][j] = Q[j][i] = q;
+        sumQ += 2 * q;
+      }
+    }
+    const Qnorm = Q.map(r => r.map(v => Math.max(v / sumQ, 1e-12)));
+
+    // Gradient
+    dY = Array.from({ length: n }, () => Array(dim).fill(0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const mult = 4 * (curP[i][j] - Qnorm[i][j]) * Q[i][j];
+        for (let k = 0; k < dim; k++)
+          dY[i][k] += mult * (Y[i][k] - Y[j][k]);
+      }
+    }
+
+    // Update with momentum and adaptive learning rate
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < dim; k++) {
+        gains[i][k] = Math.max(0.01,
+          Math.sign(dY[i][k]) !== Math.sign(iY[i][k])
+            ? gains[i][k] + 0.2
+            : gains[i][k] * 0.8
+        );
+        iY[i][k] = momentum * iY[i][k] - lr * gains[i][k] * dY[i][k];
+        Y[i][k] += iY[i][k];
+      }
+    }
+
+    // Center Y
+    const ymean = Array(dim).fill(0);
+    Y.forEach(r => r.forEach((v, k) => (ymean[k] += v / n)));
+    Y = Y.map(r => r.map((v, k) => v - ymean[k]));
+  }
+
+  return Y;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Three.js scene
+// ─────────────────────────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 2, 10);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x000000);
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 2, 0);
+controls.update();
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+const key = new THREE.DirectionalLight(0xfff8f0, 2.0);
+key.position.set(5, 10, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xdde8ff, 0.7);
+rim.position.set(-6, 5, -4); scene.add(rim);
+const fill = new THREE.PointLight(0xffffff, 0.8, 15);
+fill.position.set(0, 2, 5); scene.add(fill);
+
+// Vase
+const vasePoints = [];
+for (let i = 0; i <= 20; i++) {
+  const t = i / 20, y = t * 2 - 1;
+  const r = 0.38 + 0.10 * (1 - t) ** 2 + 0.05 * (t - 0.5) ** 2;
+  vasePoints.push(new THREE.Vector2(r, y));
+}
+const vase = new THREE.Mesh(
+  new THREE.LatheGeometry(vasePoints, 64),
+  new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.04,
+    metalness: 0.0,
+    reflectivity: 1.0,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    sheen: 0.3,
+    sheenColor: new THREE.Color(0xeef4ff),
+    side: THREE.DoubleSide,
+  })
+);
+vase.position.y = -1; scene.add(vase);
+
+// Close the vase bottom with a disk cap
+const vaseBottomR = 0.38 + 0.10 + 0.05 * 0.25; // r at t=0
+const vaseCap = new THREE.Mesh(
+  new THREE.CircleGeometry(vaseBottomR, 64),
+  new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, roughness: 0.04, metalness: 0.0,
+    reflectivity: 1.0, clearcoat: 1.0, clearcoatRoughness: 0.02,
+    sheen: 0.3, sheenColor: new THREE.Color(0xeef4ff),
+  })
+);
+vaseCap.rotation.x = -Math.PI / 2;
+vaseCap.position.set(0, -2, 0); // vase.y(-1) + bottom local y(-1) = -2
+scene.add(vaseCap);
+
+// Species config — petal count only (colors come from PCA)
+const SPECIES = {
+  'setosa':     { petals: 5 },
+  'versicolor': { petals: 6 },
+  'virginica':  { petals: 7 },
+};
+
+// ── 3D Flower geometry (instanced, shared) ────────────────────────────────
+// Petal: bezier-oval ExtrudeGeometry, base at origin, tip at local +Y
+const petalGeo = (() => {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo( 0.044, 0.022,  0.052, 0.100, 0, 0.22);
+  s.bezierCurveTo(-0.052, 0.100, -0.044, 0.022, 0, 0);
+  return new THREE.ExtrudeGeometry(s, {
+    depth: 0.007, bevelEnabled: true,
+    bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 1,
+  });
+})();
+
+// Center dome
+const centerGeo = new THREE.SphereGeometry(0.040, 10, 7);
+
+// Materials — color is supplied per-instance via setColorAt()
+const petalMat  = new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 55, side: THREE.DoubleSide });
+const centerMat = new THREE.MeshPhongMaterial({ color: 0xffe055, shininess: 110 });
+
+// Leaf sprite — randomized hue, shape, width/length ratio
+function makeLeafTex() {
+  // Wider color range: yellowy-green, lime, teal, olive, dark green, even bronze/burgundy accents
+  const h = 70 + Math.random() * 100;           // hue 70–170 (yellow-green → teal)
+  const s = 55 + Math.random() * 40;            // saturation
+  const l = 18 + Math.random() * 28;            // lightness
+  const baseColor = `hsl(${h},${s}%,${l}%)`;
+  const midColor  = `hsl(${h},${s}%,${Math.min(l + 14, 58)}%)`;
+
+  // Random leaf proportions: wide & short ↔ narrow & long
+  const W = 18 + Math.random() * 18;   // half-width px  (9–18)
+  const H = 30 + Math.random() * 30;   // height px      (30–60)
+  const cw = Math.round(W * 2 + 4);
+  const ch = Math.round(H + 6);
+
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d');
+  const cx = cw / 2, tip = 2, base = ch - 2;
+
+  // Asymmetric leaf outline (more realistic — one side slightly wider)
+  const asymm = (Math.random() - 0.5) * 0.3;  // ±15% asymmetry
+  const bulge = 0.3 + Math.random() * 0.35;    // where the belly is (0.3–0.65 down)
+
+  const lg = ctx.createLinearGradient(cx, tip, cx, base);
+  lg.addColorStop(0,   baseColor);
+  lg.addColorStop(0.5, midColor);
+  lg.addColorStop(1,   baseColor);
+  ctx.fillStyle = lg;
+
+  ctx.beginPath();
+  ctx.moveTo(cx, tip);
+  ctx.bezierCurveTo(
+    cx + W * (1 + asymm), tip + (base - tip) * bulge,
+    cx + W * (1 + asymm) * 0.6, base * 0.85,
+    cx, base
+  );
+  ctx.bezierCurveTo(
+    cx - W * (1 - asymm) * 0.6, base * 0.85,
+    cx - W * (1 - asymm), tip + (base - tip) * bulge,
+    cx, tip
+  );
+  ctx.fill();
+
+  // Midrib — lighter to contrast against dark leaf
+  const veinL = Math.min(l + 28, 80);
+  ctx.strokeStyle = `hsla(${h},${Math.max(s - 20, 30)}%,${veinL}%,0.7)`;
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(cx, tip + 2);
+  ctx.quadraticCurveTo(cx + (Math.random() - 0.5) * 4, (tip + base) / 2, cx, base - 4);
+  ctx.stroke();
+
+  // 2–4 lateral veins on each side
+  const nVeins = 2 + Math.floor(Math.random() * 3);
+  ctx.strokeStyle = `hsla(${h},${Math.max(s - 20, 30)}%,${veinL}%,0.45)`;
+  ctx.lineWidth = 0.5;
+  for (let v = 0; v < nVeins; v++) {
+    const t = 0.25 + v * (0.55 / nVeins);
+    const vy = tip + (base - tip) * t;
+    const vx = cx;
+    const spread = W * (0.5 + (1 - t) * 0.4);
+    [-1, 1].forEach(side => {
+      ctx.beginPath();
+      ctx.moveTo(vx, vy);
+      ctx.quadraticCurveTo(vx + side * spread * 0.6, vy - 4, vx + side * spread, vy - 10);
+      ctx.stroke();
+    });
+  }
+
+  return new THREE.CanvasTexture(cv);
+}
+
+// Pre-bake a pool of varied leaf textures
+const leafTexPool = Array.from({ length: 20 }, makeLeafTex);
+function randomLeafTex() { return leafTexPool[Math.floor(Math.random() * leafTexPool.length)]; }
+
+const stemMat = new THREE.MeshLambertMaterial({ color: 0x2e7d32 });
+
+let flowerGroup = new THREE.Group();
+scene.add(flowerGroup);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Data
+// ─────────────────────────────────────────────────────────────────────────────
+let rawRows = [];   // { sl, sw, pl, pw, sp }
+let pcaResult = null;
+let tsneResult = null;
+let currentMethod = 'pca';
+
+function setProgress(pct, text) {
+  document.getElementById('loading-fill').style.width = pct + '%';
+  document.getElementById('loading-text').textContent = text;
+}
+
+async function fetchIris() {
+  setProgress(10, 'Fetching Iris data…');
+  const res = await fetch('https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv');
+  const csv = await res.text();
+  rawRows = csv.trim().split('\n').slice(1).map(line => {
+    const [sl, sw, pl, pw, sp] = line.split(',');
+    return { sl: +sl, sw: +sw, pl: +pl, pw: +pw, sp: sp.trim() };
+  });
+}
+
+function runPCA() {
+  setProgress(50, 'Computing PCA…');
+  const matrix = rawRows.map(r => [r.sl, r.sw, r.pl, r.pw]);
+  pcaResult = computePCA(matrix, 3);
+}
+
+function runTSNE() {
+  setProgress(55, 'Running t-SNE (may take a moment)…');
+  const matrix = rawRows.map(r => [r.sl, r.sw, r.pl, r.pw]);
+  tsneResult = computeTSNE(matrix, { perplexity: 25, lr: 150, iters: 400, dim: 3 });
+}
+
+// Map PCA scores → per-flower HSL color using the SAME 3 components, complementary encoding:
+//   PC1 → Hue     (the axis with most variance → best cluster separation by hue)
+//   PC2 → Saturation
+//   PC3 → Lightness
+// Result: clusters visible in color space, not just geometric space → true 6D visualization
+function pca2color(projected) {
+  const coords = [0, 1, 2].map(k => projected.map(p => p[k]));
+  const mins  = coords.map(c => Math.min(...c));
+  const ranges = coords.map((c, k) => (Math.max(...c) - mins[k]) || 1);
+  return projected.map(p => {
+    const n0 = (p[0] - mins[0]) / ranges[0];  // PC1 → 0..1
+    const n1 = (p[1] - mins[1]) / ranges[1];  // PC2 → 0..1
+    const n2 = (p[2] - mins[2]) / ranges[2];  // PC3 → 0..1
+    // Hue 0°–300° skips green to give warm→cool gradient across the main cluster axis
+    return new THREE.Color().setHSL(n0 * 300 / 360, 0.70 + n1 * 0.28, 0.42 + n2 * 0.28);
+  });
+}
+
+// Normalize an array of 3D points to fit nicely above the vase
+function normalizePoints(pts) {
+  const coords = [0, 1, 2].map(k => pts.map(p => p[k]));
+  const mins = coords.map(c => Math.min(...c));
+  const maxs = coords.map(c => Math.max(...c));
+  const ranges = coords.map((_, k) => maxs[k] - mins[k] || 1);
+
+  return pts.map(p => ({
+    x: ((p[0] - mins[0]) / ranges[0] - 0.5) * 4.0,
+    y: ((p[1] - mins[1]) / ranges[1]) * 3.2 + 0.2,
+    z: ((p[2] - mins[2]) / ranges[2] - 0.5) * 3.6,
+  }));
+}
+
+// colors: array of THREE.Color per row (from pca2color)
+function buildScene(positions3D, colors) {
+  currentColors = colors;
+  petalToFlower = [];
+  while (flowerGroup.children.length) {
+    const obj = flowerGroup.children[0];
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) { obj.material.map && obj.material.map.dispose(); obj.material.dispose(); }
+    flowerGroup.remove(obj);
+  }
+
+  // Per-feature means for shape normalization (average flower → scale 1.0)
+  const n = rawRows.length;
+  const meanSL = rawRows.reduce((s,r)=>s+r.sl,0)/n;
+  const meanSW = rawRows.reduce((s,r)=>s+r.sw,0)/n;
+  const meanPL = rawRows.reduce((s,r)=>s+r.pl,0)/n;
+  const meanPW = rawRows.reduce((s,r)=>s+r.pw,0)/n;
+
+  const totalPetals = rawRows.reduce((s, r) => s + (SPECIES[r.sp]?.petals ?? 5), 0);
+  const petalMesh  = new THREE.InstancedMesh(petalGeo,  petalMat,  totalPetals);
+  const centerMesh = new THREE.InstancedMesh(centerGeo, centerMat, rawRows.length);
+  petalMesh.instanceColor  = new THREE.InstancedBufferAttribute(new Float32Array(totalPetals * 3), 3);
+  centerMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(rawRows.length * 3), 3);
+  flowerGroup.add(petalMesh, centerMesh);
+
+  // Store per-flower mesh references for raycasting hover
+  flowerGroup.userData.petalMesh  = petalMesh;
+  flowerGroup.userData.centerMesh = centerMesh;
+  flowerGroup.userData.petalStart = []; // petalStart[i] = first petal instance index for flower i
+
+  const dummy = new THREE.Object3D();
+  const _fwd    = new THREE.Vector3(0, 0, 1);
+  const _facing = new THREE.Vector3();
+  let petalIdx = 0;
+
+  rawRows.forEach((row, i) => {
+    const meta = SPECIES[row.sp];
+    if (!meta || !positions3D[i]) return;
+    const { x, y, z } = positions3D[i];
+    const nPetals = meta.petals;
+    // Shape driven by all 4 data dimensions, normalized by feature means
+    const scBase  = 0.65;                         // average flower size
+    const scX = 0.35 + (row.pw / meanPW) * 0.65; // petal width  → X spread
+    const scY = 0.35 + (row.pl / meanPL) * 0.65; // petal length → Y elongation
+    const sc  = scBase * (0.5 + (row.sl / meanSL) * 0.5); // sepal length → overall size
+    const cupAngle = -0.15 - (row.sw / meanSW) * 0.28;    // sepal width  → openness
+    const fc = (colors && colors[i]) || new THREE.Color(1, 1, 1);
+
+    // Flower faces outward along its stem (away from vase top)
+    _facing.set(x, Math.max(y + 0.1, 0.3), z);
+    if (_facing.lengthSq() < 1e-6) _facing.set(0, 1, 0);
+    _facing.normalize();
+    const dot = _fwd.dot(_facing);
+    const flowerQ = dot < -0.9999
+      ? new THREE.Quaternion(0, 1, 0, 0)
+      : new THREE.Quaternion().setFromUnitVectors(_fwd, _facing);
+
+    flowerGroup.userData.petalStart[i] = petalIdx;
+
+    // Petals arranged radially, cupped slightly toward viewer
+    for (let p = 0; p < nPetals; p++) {
+      petalToFlower[petalIdx + p] = i;
+      dummy.position.set(x, y, z);
+      dummy.quaternion.copy(flowerQ);
+      dummy.rotateZ((p / nPetals) * Math.PI * 2);
+      dummy.rotateX(cupAngle);  // sepal width → openness
+      dummy.scale.set(sc * scX, sc * scY, sc);
+      dummy.updateMatrix();
+      petalMesh.setMatrixAt(petalIdx, dummy.matrix);
+      petalMesh.setColorAt(petalIdx, fc);
+      petalIdx++;
+    }
+
+    // Center dome
+    dummy.position.set(x, y, z);
+    dummy.quaternion.copy(flowerQ);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    centerMesh.setMatrixAt(i, dummy.matrix);
+    centerMesh.setColorAt(i, new THREE.Color(0xffe055));
+
+    // Stem exits through the vase top opening circle (y=0, r ≤ 0.32)
+    const stemAngle = Math.random() * Math.PI * 2;
+    const stemR     = Math.sqrt(Math.random()) * 0.28; // uniform area, max ≤ opening radius
+    const base = new THREE.Vector3(
+      Math.cos(stemAngle) * stemR, 0.0, Math.sin(stemAngle) * stemR
+    );
+    // Inside-vase gathering point: stems converge tightly near vase bottom
+    const insideVase = new THREE.Vector3(
+      base.x * 0.25, -1.6, base.z * 0.25
+    );
+
+    const pts = [insideVase, base]; // start inside vase, exit through opening
+    const flPos = new THREE.Vector3(x, y, z);
+    // Add curly intermediate points from base up toward flower
+    const curl = 0.18 + Math.random() * 0.18; // per-stem curl amount
+    for (let t = 0.12; t < 1; t += 0.11) {
+      const p = base.clone().lerp(flPos, t);
+      p.x += Math.sin(t * Math.PI) * (Math.random() - 0.5) * curl;
+      p.z += Math.sin(t * Math.PI) * (Math.random() - 0.5) * curl;
+      pts.push(p);
+    }
+    pts.push(flPos);
+    const curve = new THREE.CatmullRomCurve3(pts);
+    // Randomize stem color: range of greens
+    const stemH = 0.28 + Math.random() * 0.10; // hue 100°–140°
+    const stemS = 0.55 + Math.random() * 0.35;
+    const stemL = 0.20 + Math.random() * 0.22;
+    const thisStemMat = stemMat.clone();
+    thisStemMat.color.setHSL(stemH, stemS, stemL);
+    flowerGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.008, 5), thisStemMat));
+
+    // 0–2 leaves
+    const nLeaves = Math.floor(Math.random() * 3);
+    for (let l = 0; l < nLeaves; l++) {
+      const tl = Math.min(0.18 + l * 0.28 + Math.random() * 0.1, 0.88);
+      const lp = curve.getPoint(tl);
+      const tan = curve.getTangent(tl);
+      const lt = randomLeafTex();
+      const leaf = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: lt, transparent: true, alphaTest: 0.15,
+        rotation: (Math.random() - 0.5) * Math.PI * 0.9,
+      }));
+      const side = (l % 2 === 0 ? 1 : -1) * (0.8 + Math.random() * 0.4);
+      const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+      leaf.position.copy(lp)
+        .addScaledVector(right, side * (0.07 + Math.random() * 0.07))
+        .addScaledVector(tan.normalize(), (Math.random() - 0.5) * 0.05);
+      leaf.scale.set(0.07 + Math.random() * 0.07, 0.11 + Math.random() * 0.09, 1);
+      flowerGroup.add(leaf);
+    }
+  });
+
+  petalMesh.count = petalIdx;
+  petalMesh.instanceMatrix.needsUpdate = true;
+  petalMesh.instanceColor.needsUpdate  = true;
+  centerMesh.instanceMatrix.needsUpdate = true;
+  centerMesh.instanceColor.needsUpdate  = true;
+}
+
+function showMethod(method) {
+  currentMethod = method;
+  document.getElementById('btn-pca').className = 'btn' + (method === 'pca' ? ' active' : '');
+  document.getElementById('btn-tsne').className = 'btn' + (method === 'tsne' ? ' active' : '');
+
+  const istsne = method === 'tsne';
+
+  // PCA colors always computed from PCA scores (same dims, complementary encoding)
+  const pcaColors = pca2color(pcaResult.projected);
+  const pts = istsne ? tsneResult : pcaResult.projected;
+  buildScene(normalizePoints(pts), pcaColors);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// i18n
+// ─────────────────────────────────────────────────────────────────────────────
+const I18N = {
+  en: { dir:'ltr',
+        heroTitle: '150 flowers. 6 dimensions. One bouquet.',
+        heroSub:   'Each flower is a real data point from Fisher\'s Iris dataset. Position encodes 3 PCA components (73% + 23% + 4% variance). Color encodes the same axes as hue · saturation · lightness — 6D in a single glance.',
+        specimen:'Specimen', species:'Species',
+        sl:'Sepal length', sw:'Sepal width', pl:'Petal length', pw:'Petal width', cm:'cm',
+        setosa:'Iris setosa', versicolor:'Iris versicolor', virginica:'Iris virginica' },
+  he: { dir:'rtl',
+        heroTitle: '150 פרחים. 6 ממדים. זר אחד.',
+        heroSub:   'כל פרח הוא נקודת נתונים אמיתית ממערך Iris של פישר. המיקום מקודד 3 רכיבי PCA (73% + 23% + 4% שונות). הצבע מקודד את אותם הצירים כגוון · רוויה · בהירות — 6 ממדים במבט אחד.',
+        specimen:'דגימה', species:'מין',
+        sl:'אורך הכותרת', sw:'רוחב הכותרת', pl:'אורך עלי כותרת', pw:'רוחב עלי כותרת', cm:'ס״מ',
+        setosa:'אירוס ניתוק', versicolor:'אירוס דו-צבעוני', virginica:'אירוס בתולי' },
+  ar: { dir:'rtl',
+        heroTitle: '١٥٠ زهرة. ٦ أبعاد. باقة واحدة.',
+        heroSub:   'كل زهرة نقطة بيانات حقيقية من مجموعة Iris لفيشر. الموضع يُشفّر ٣ مكوّنات PCA (٧٣٪ + ٢٣٪ + ٤٪ تباين). اللون يُشفّر نفس المحاور كتدرّج · تشبّع · إضاءة — ٦ أبعاد في نظرة واحدة.',
+        specimen:'عينة', species:'النوع',
+        sl:'طول السبلة', sw:'عرض السبلة', pl:'طول البتلة', pw:'عرض البتلة', cm:'سم',
+        setosa:'سوسن ستوسا', versicolor:'سوسن متعدد الألوان', virginica:'سوسن فيرجينيكا' },
+  fa: { dir:'rtl',
+        heroTitle: '۱۵۰ گل. ۶ بُعد. یک دسته‌گل.',
+        heroSub:   'هر گل یک نقطهٔ داده واقعی از مجموعهٔ Iris فیشر است. موقعیت، ۳ مؤلفهٔ PCA را کُد می‌کند (۷۳٪ + ۲۳٪ + ۴٪ واریانس). رنگ همان محورها را به‌صورت رنگ‌تُن · اشباع · روشنایی نشان می‌دهد — ۶ بُعد در یک نگاه.',
+        specimen:'نمونه', species:'گونه',
+        sl:'طول کاسبرگ', sw:'عرض کاسبرگ', pl:'طول گلبرگ', pw:'عرض گلبرگ', cm:'سانتی‌متر',
+        setosa:'زنبق ستوزا', versicolor:'زنبق ورسیکالر', virginica:'زنبق ویرجینیکا' },
+  es: { dir:'ltr',
+        heroTitle: '150 flores. 6 dimensiones. Un solo ramo.',
+        heroSub:   'Cada flor es un dato real del conjunto Iris de Fisher. La posición codifica 3 componentes PCA (73% + 23% + 4% de varianza). El color codifica los mismos ejes como tono · saturación · luminosidad — 6 dimensiones de un vistazo.',
+        specimen:'Espécimen', species:'Especie',
+        sl:'Long. sépalo', sw:'Ancho sépalo', pl:'Long. pétalo', pw:'Ancho pétalo', cm:'cm',
+        setosa:'Iris setosa', versicolor:'Iris versicolor', virginica:'Iris virginica' },
+  pt: { dir:'ltr',
+        heroTitle: '150 flores. 6 dimensões. Um buquê.',
+        heroSub:   'Cada flor é um ponto de dado real do conjunto Iris de Fisher. A posição codifica 3 componentes PCA (73% + 23% + 4% de variância). A cor codifica os mesmos eixos como matiz · saturação · luminosidade — 6 dimensões num único olhar.',
+        specimen:'Espécime', species:'Espécie',
+        sl:'Comp. sépala', sw:'Largura sépala', pl:'Comp. pétala', pw:'Largura pétala', cm:'cm',
+        setosa:'Iris setosa', versicolor:'Iris versicolor', virginica:'Iris virginica' },
+};
+
+let currentLang = 'en';
+let currentColors = null;   // PCA colors, kept in sync with buildScene calls
+let petalToFlower  = [];    // petalToFlower[instanceId] → row index
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tooltip
+// ─────────────────────────────────────────────────────────────────────────────
+const tooltip = document.getElementById('tooltip');
+
+function showTooltip(idx, mx, my) {
+  const row = rawRows[idx];
+  const t   = I18N[currentLang];
+  const col = currentColors ? currentColors[idx] : new THREE.Color(1, 1, 1);
+  const hex = '#' + col.getHexString();
+
+  tooltip.setAttribute('dir', t.dir);
+  tooltip.style.borderColor = `rgba(${~~(col.r*255)},${~~(col.g*255)},${~~(col.b*255)},0.55)`;
+
+  tooltip.innerHTML = `
+    <div class="tt-head">
+      <div class="tt-accent" style="background:${hex}"></div>
+      <span>${t.specimen} #${idx + 1}</span>
+      <span class="tt-species">${t[row.sp] || row.sp}</span>
+    </div>
+    <div class="tt-row"><span class="tt-lbl">${t.sl}</span><span class="tt-val">${row.sl} ${t.cm}</span></div>
+    <div class="tt-row"><span class="tt-lbl">${t.sw}</span><span class="tt-val">${row.sw} ${t.cm}</span></div>
+    <div class="tt-row"><span class="tt-lbl">${t.pl}</span><span class="tt-val">${row.pl} ${t.cm}</span></div>
+    <div class="tt-row"><span class="tt-lbl">${t.pw}</span><span class="tt-val">${row.pw} ${t.cm}</span></div>`;
+
+  positionTooltip(mx, my);
+  tooltip.style.display = 'block';
+}
+
+function positionTooltip(mx, my) {
+  const pad = 16, W = tooltip.offsetWidth || 230, H = tooltip.offsetHeight || 140;
+  const x = mx + pad + W > innerWidth  ? mx - W - pad : mx + pad;
+  const y = my + pad + H > innerHeight ? my - H - pad : my + pad;
+  tooltip.style.left = x + 'px';
+  tooltip.style.top  = y + 'px';
+}
+
+// Raycasting
+const raycaster = new THREE.Raycaster();
+const _mouse = new THREE.Vector2();
+let _lastHoverIdx = -1;
+
+renderer.domElement.addEventListener('mousemove', e => {
+  _mouse.x = (e.clientX / innerWidth)  *  2 - 1;
+  _mouse.y = (e.clientY / innerHeight) * -2 + 1;
+  raycaster.setFromCamera(_mouse, camera);
+
+  const pm = flowerGroup.userData.petalMesh;
+  const cm = flowerGroup.userData.centerMesh;
+  if (!pm || !cm) return;
+
+  const hits = raycaster.intersectObjects([pm, cm], false);
+  if (hits.length === 0) {
+    tooltip.style.display = 'none';
+    _lastHoverIdx = -1;
+    return;
+  }
+
+  const hit = hits[0];
+  let fi = hit.object === cm
+    ? hit.instanceId
+    : (petalToFlower[hit.instanceId] ?? -1);
+
+  if (fi < 0) return;
+  positionTooltip(e.clientX, e.clientY);
+  if (fi !== _lastHoverIdx) { showTooltip(fi, e.clientX, e.clientY); _lastHoverIdx = fi; }
+});
+
+renderer.domElement.addEventListener('mouseleave', () => {
+  tooltip.style.display = 'none'; _lastHoverIdx = -1;
+});
+
+// Hero text
+function renderHero() {
+  const t = I18N[currentLang];
+  const hero = document.getElementById('hero');
+  hero.setAttribute('dir', t.dir);
+  document.getElementById('hero-title').textContent = t.heroTitle;
+  document.getElementById('hero-sub').textContent   = t.heroSub;
+}
+
+// Language switcher
+document.querySelectorAll('.lbtn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentLang = btn.dataset.lang;
+    document.querySelectorAll('.lbtn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderHero();
+    if (_lastHoverIdx >= 0) showTooltip(_lastHoverIdx, parseFloat(tooltip.style.left), parseFloat(tooltip.style.top));
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Boot
+// ─────────────────────────────────────────────────────────────────────────────
+(async () => {
+  await fetchIris();
+  runPCA();
+  setProgress(70, 'Building scene…');
+  buildScene(normalizePoints(pcaResult.projected), pca2color(pcaResult.projected));
+
+  // t-SNE is expensive — run after paint
+  setProgress(100, 'Done');
+  document.getElementById('loading').style.display = 'none';
+  document.getElementById('method-toggle').style.display = 'flex';
+  document.getElementById('lang-bar').style.display = 'flex';
+  document.getElementById('hero').style.display = 'flex';
+  renderHero();
+
+  // Run t-SNE in a microtask so the scene is visible first
+  setTimeout(() => {
+    runTSNE();
+    setProgress(100, 'Done');
+  }, 200);
+})().catch(err => {
+  document.getElementById('loading-text').textContent = 'Error: ' + err.message;
+});
+
+// Toggle buttons
+document.getElementById('btn-pca').onclick = () => showMethod('pca');
+document.getElementById('btn-tsne').onclick = () => {
+  if (!tsneResult) return;
+  showMethod('tsne');
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Render loop
+// ─────────────────────────────────────────────────────────────────────────────
+const t0 = performance.now();
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  const t = (performance.now() - t0) * 0.001;
+  scene.rotation.y = Math.sin(t * 0.1) * 0.05;
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
